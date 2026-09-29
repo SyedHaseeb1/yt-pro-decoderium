@@ -148,6 +148,12 @@ setTimeout(()=>{Android.bgStart(iconBase64.replace("data:image/png;base64,", "")
 setTimeout(()=>{Android.bgPlay(ytproAud.currentTime*1000);},100);
 }
 
+try {
+    if (ytproAud && ytproAud.src) {
+        Android.startNativePlayer(ytproAud.src, ytproAud.currentTime * 1000);
+    }
+} catch(e) {}
+
 
 
 
@@ -204,7 +210,28 @@ if (handlers.pause) handlers.pause();
 
 /*Alexa , play da next song*/
 async function playNext(){
-if (handlers.nexttrack) handlers.nexttrack();
+if (handlers.nexttrack) {
+    handlers.nexttrack();
+} else {
+    let nextBtn = document.querySelector('.ytp-next-button') ||
+                  document.querySelector('button[aria-label*="Next"]') ||
+                  document.querySelector('button[aria-label*="next"]') ||
+                  document.querySelector('.player-control-playback-next-button') ||
+                  document.querySelector('.yt-spec-button-shape-next__icon')?.closest('button') ||
+                  document.querySelector('ytm-button-shape[aria-label*="Next"]') ||
+                  document.querySelector('button.yt-icon-button[aria-label*="Next"]');
+    if (nextBtn) {
+        nextBtn.click();
+    } else {
+        let recVideo = document.querySelector('ytm-compact-video-renderer a, ytm-video-with-context-renderer a, .item.ytm-reel-item-renderer');
+        if (recVideo) recVideo.click();
+    }
+}
+setTimeout(() => {
+    if (navigator.mediaSession && navigator.mediaSession.metadata) {
+        bgPlay(navigator.mediaSession.metadata);
+    }
+}, 1500);
 }
 
 
@@ -212,5 +239,43 @@ if (handlers.nexttrack) handlers.nexttrack();
 
 /*Alexa , play the f**ng song once again */
 function playPrev(){
-if (handlers.previoustrack) handlers.previoustrack();
+if (handlers.previoustrack) {
+    handlers.previoustrack();
+} else {
+    let prevBtn = document.querySelector('.ytp-prev-button') ||
+                  document.querySelector('button[aria-label*="Previous"]') ||
+                  document.querySelector('button[aria-label*="previous"]') ||
+                  document.querySelector('button.yt-icon-button[aria-label*="Previous"]');
+    if (prevBtn) {
+        prevBtn.click();
+    } else {
+        window.history.back();
+    }
+}
+}
+setTimeout(() => {
+    if (navigator.mediaSession && navigator.mediaSession.metadata) {
+        bgPlay(navigator.mediaSession.metadata);
+    }
+}, 1500);
+
+window.seekTo = seekTo;
+window.playVideo = playVideo;
+window.pauseVideo = pauseVideo;
+window.playNext = playNext;
+window.playPrev = playPrev;
+
+if (!window.__ytproBgPlayLoaded) {
+    window.__ytproBgPlayLoaded = true;
+    let lastHref = location.href;
+    setInterval(() => {
+        if (location.href !== lastHref) {
+            lastHref = location.href;
+            window.playNext = playNext;
+            window.playPrev = playPrev;
+            window.playVideo = playVideo;
+            window.pauseVideo = pauseVideo;
+            window.seekTo = seekTo;
+        }
+    }, 200);
 }

@@ -217,7 +217,13 @@ public class ForegroundService extends Service {
             notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             setupNotification(intent);
         }
-        return START_NOT_STICKY;
+        return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        Log.d("ForegroundService", "App swiped away. Continuing background playback...");
+        super.onTaskRemoved(rootIntent);
     }
 
     private void setupNotification(Intent intent) {

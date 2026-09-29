@@ -1,6 +1,16 @@
 // Comprehensive Ad Blocker for YouTube
 
 (() => {
+  // Prevent feed/inline video autoplay globally outside watch/shorts
+  const _origPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function() {
+    const isWatchOrShorts = window.location.href.includes("watch") || window.location.href.includes("shorts");
+    if (isWatchOrShorts) {
+      return _origPlay.apply(this, arguments);
+    }
+    return Promise.resolve();
+  };
+
   // 1. Block ad URLs via fetch
   const _origFetch = window.fetch;
   const adPatterns = [
@@ -646,7 +656,7 @@ if((window.location.pathname.indexOf("watch") > -1) || (window.location.pathname
 var unV=setInterval(() => {
 
 
-/*Unmute The Video*/ 
+/*Unmute The Video*/
 
 document.getElementsByClassName('video-stream')[0].muted=false;
 

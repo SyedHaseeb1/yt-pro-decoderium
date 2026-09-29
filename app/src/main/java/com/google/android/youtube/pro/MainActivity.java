@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().flush();
 
         // Ensure background playback notification is shown when app goes to background
-        if (isPlaying && !isPip) {
+        if (isPlaying && !isPip && web != null) {
             web.evaluateJavascript("if(typeof bgPlay === 'function' && !window.serviceRunning) { bgPlay(navigator.mediaSession.metadata); }", null);
         }
     }
@@ -257,8 +257,8 @@ public class MainActivity extends Activity {
 
         super.onDestroy();
         
-        // Don't stop DownloadService, let it survive
-        // stopService(new Intent(getApplicationContext(), ForegroundService.class));
+        // Stop music player ForegroundService on app close, but let DownloadService survive
+        stopService(new Intent(getApplicationContext(), ForegroundService.class));
 
 
         if (broadcastReceiver != null) unregisterReceiver(broadcastReceiver);
