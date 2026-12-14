@@ -2353,6 +2353,65 @@ document.getElementsByClassName('video-stream')[0].play();
 
 
 
+/* PiP window was closed with the X button: stop playback and leave fullscreen,
+   without the play() that removePIP() does (that caused double audio / black box). */
+function dismissPIP(){
+isPIP=false;
+pauseAllowed = true;
+window.PIPause = false;
+var v=document.getElementsByClassName('video-stream')[0];
+if(v){ v.pause(); }
+try{ originalExitFullscreen.call(document); }catch(e){}
+}
+
+
+
+
+/* Bluetooth output went away: pause if playing, and remember to resume.
+   Returns true only if we paused it. PIPause lets the pause through the PiP override. */
+function ytproBtPause(){
+var v=document.getElementsByClassName('video-stream')[0];
+if(!v || v.paused || v.ended) return false;
+window.PIPause = true;
+try{ v.pause(); }finally{ window.PIPause = false; }
+if(!v.paused) return false;
+window.ytproBtResumePending = true;
+// a manual play before the device returns cancels the auto-resume
+v.addEventListener('play',function(){ window.ytproBtResumePending = false; },{once:true});
+return true;
+}
+
+/* Bluetooth output is back: resume only if our own pause is still pending. */
+function ytproBtResume(){
+var v=document.getElementsByClassName('video-stream')[0];
+if(!v || !v.paused || !window.ytproBtResumePending) return false;
+window.ytproBtResumePending = false;
+v.play().catch(function(){});
+return true;
+}
+
+
+
+
+/* Tells the app what is playing, so a closed app can offer "Resume" when Bluetooth reconnects.
+   Runs every few seconds, and straight away on pause/end. Only /watch pages are saved. */
+function ytproResumeTick(){
+if(typeof Android === 'undefined' || typeof Android.saveProgress !== 'function') return;
+if(window.location.pathname !== '/watch') return;
+var v=document.getElementsByClassName('video-stream')[0];
+if(!v || !isFinite(v.currentTime)) return;
+if(!v.__ytproResume){
+v.__ytproResume = true;
+v.addEventListener('pause',ytproResumeTick);
+v.addEventListener('ended',ytproResumeTick);
+}
+Android.saveProgress(window.location.href, v.currentTime, !v.paused && !v.ended, (document.title || '').replace(/ - YouTube$/,''));
+}
+if(!window.ytproResumeTimer){ window.ytproResumeTimer = setInterval(ytproResumeTick, 5000); }
+
+
+
+
 function PIPlayer(pip = false){
   
 var v=document.getElementsByClassName('video-stream')[0];

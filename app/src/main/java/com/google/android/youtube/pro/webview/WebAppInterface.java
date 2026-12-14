@@ -26,6 +26,7 @@ import com.google.android.youtube.pro.MainActivity;
 import com.google.android.youtube.pro.R;
 import com.google.android.youtube.pro.utils.DownloadUtils;
 import com.google.android.youtube.pro.utils.MediaMuxerUtils;
+import com.google.android.youtube.pro.utils.ResumeStore;
 
 import org.json.JSONObject;
 
@@ -238,6 +239,12 @@ public class WebAppInterface {
 			layout.screenBrightness = brightness;
 			activity.getWindow().setAttributes(layout);
 		});
+	}
+	
+	/** Called from the page (ytproResumeTick) so a closed app can offer to resume on Bluetooth reconnect. */
+	@JavascriptInterface
+	public void saveProgress(String url, double seconds, boolean playing, String title) {
+		ResumeStore.save(activity, url, seconds, title, playing);
 	}
 	
 	@JavascriptInterface

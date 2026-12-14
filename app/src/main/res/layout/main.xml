@@ -1,13 +1,47 @@
-<LinearLayout
+<FrameLayout
 	xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:app="http://schemas.android.com/apk/res-auto"
 	xmlns:tools="http://schemas.android.com/tools"
 	android:layout_width="match_parent"
 	android:layout_height="match_parent"
-	android:orientation="vertical"
 	android:fitsSystemWindows="true">
 	<com.google.android.youtube.pro.webview.YTProWebView
 		android:id="@+id/web"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"/>
-</LinearLayout>
+
+	<!-- Shown while the first page loads, and when loading fails or is too slow -->
+	<LinearLayout
+		android:id="@+id/statusOverlay"
+		android:layout_width="match_parent"
+		android:layout_height="match_parent"
+		android:background="#0F0F0F"
+		android:clickable="true"
+		android:focusable="true"
+		android:gravity="center"
+		android:orientation="vertical"
+		android:padding="32dp">
+		<ProgressBar
+			android:id="@+id/statusSpinner"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:indeterminate="true"
+			android:indeterminateTint="#3EA6FF"/>
+		<TextView
+			android:id="@+id/statusText"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:layout_marginTop="20dp"
+			android:gravity="center"
+			android:text="@string/loading"
+			android:textColor="#FFFFFF"
+			android:textSize="16sp"/>
+		<Button
+			android:id="@+id/retryButton"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:layout_marginTop="20dp"
+			android:text="@string/retry"
+			android:visibility="gone"/>
+	</LinearLayout>
+</FrameLayout>

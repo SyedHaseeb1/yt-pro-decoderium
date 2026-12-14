@@ -13,11 +13,15 @@ import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Rational;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -33,6 +37,7 @@ import com.google.android.youtube.pro.webview.WebAppInterface;
 import com.google.android.youtube.pro.webview.BinaryStreamManager;
 
 import com.google.android.youtube.pro.receivers.MediaCommandReceiver;
+import com.google.android.youtube.pro.utils.BluetoothAudioMonitor;
 
 public class MainActivity extends Activity {
 
@@ -42,12 +47,25 @@ public class MainActivity extends Activity {
     public boolean isPip = false;
     public boolean dL = false;
 
+    /** True while an activity instance exists, so the resume receiver knows the app is alive. */
+    public static volatile boolean isRunning = false;
+    private static final int REQ_RESUME_PERMISSIONS = 102;
+
     private YTProWebView web;
     private MediaCommandReceiver broadcastReceiver;
     private OnBackInvokedCallback backCallback;
     public BinaryStreamManager streamManager;
     private int lastScrollX = 0;
     private int lastScrollY = 0;
+
+    private static final long SLOW_LOAD_DELAY_MS = 10_000L;
+    private BluetoothAudioMonitor btMonitor;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable slowLoadRunnable = this::showSlowLoad;
+    private String initialUrl = "https://www.youtube.com/?hl=en&gl=US";
+    private String failedUrl = null;
+    // True between onStart and onStop. Used to tell "PiP expanded" from "PiP dismissed".
+    private boolean started = false;
 
 
     @Override
@@ -65,7 +83,34 @@ public class MainActivity extends Activity {
         }
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        isRunning = true;
+        ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE))
+                .cancel(com.google.android.youtube.pro.receivers.BluetoothResumeReceiver.NOTIFICATION_ID);
         load(false);
+        askResumePermissionsOnce(prefs);
+    }
+
+    /**
+     * The resume notification needs "Nearby devices" (Android 12+) to hear Bluetooth reconnects,
+     * and notification permission (Android 13+) to show itself. Ask once, with a short reason.
+     */
+    private void askResumePermissionsOnce(SharedPreferences prefs) {
+        if (prefs.getBoolean("resumePermsAsked", false)) return;
+        prefs.edit().putBoolean("resumePermsAsked", true).apply();
+
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 31
+                && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(android.Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(android.Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (missing.isEmpty()) return;
+
+        Toast.makeText(this, getString(R.string.grant_nearby), Toast.LENGTH_LONG).show();
+        requestPermissions(missing.toArray(new String[0]), REQ_RESUME_PERMISSIONS);
     }
 
     private void setDefaultOrientation() {
@@ -116,7 +161,14 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new YTProWebViewClient(this, web));
         streamManager = new BinaryStreamManager(web, this);
 
+        initialUrl = url;
+        failedUrl = null;
+        showLoading();
         web.loadUrl(url);
+
+        if (btMonitor != null) btMonitor.stop();
+        btMonitor = new BluetoothAudioMonitor(this, web);
+        btMonitor.start();
 
         setupReceiver();
         setupBackNavigation();
@@ -124,6 +176,53 @@ public class MainActivity extends Activity {
 
     }
 
+
+    // ---- Loading / error overlay (replaces the blank white screen) ----
+
+    private void setOverlay(boolean visible, boolean spinner, int textRes, boolean retry) {
+        View overlay = findViewById(R.id.statusOverlay);
+        if (overlay == null) return;
+        overlay.setVisibility(visible ? View.VISIBLE : View.GONE);
+        ProgressBar bar = findViewById(R.id.statusSpinner);
+        TextView text = findViewById(R.id.statusText);
+        Button retryBtn = findViewById(R.id.retryButton);
+        if (bar != null) bar.setVisibility(spinner ? View.VISIBLE : View.GONE);
+        if (text != null && textRes != 0) text.setText(textRes);
+        if (retryBtn != null) {
+            retryBtn.setVisibility(retry ? View.VISIBLE : View.GONE);
+            retryBtn.setOnClickListener(v -> retryLoad());
+        }
+    }
+
+    private void showLoading() {
+        uiHandler.removeCallbacks(slowLoadRunnable);
+        setOverlay(true, true, R.string.loading, false);
+        uiHandler.postDelayed(slowLoadRunnable, SLOW_LOAD_DELAY_MS);
+    }
+
+    private void showSlowLoad() {
+        setOverlay(true, true, R.string.loading_slow, true);
+    }
+
+    /** Called by the WebViewClient when the main frame failed to load. */
+    public void showLoadError(String url, boolean noConnection) {
+        uiHandler.removeCallbacks(slowLoadRunnable);
+        failedUrl = url;
+        setOverlay(true, false, noConnection ? R.string.load_error : R.string.load_error_generic, true);
+    }
+
+    /** Called by the WebViewClient once real page content is on screen. */
+    public void hideLoadingOverlay() {
+        uiHandler.removeCallbacks(slowLoadRunnable);
+        failedUrl = null;
+        setOverlay(false, false, 0, false);
+    }
+
+    private void retryLoad() {
+        showLoading();
+        web.stopLoading();
+        web.loadUrl(failedUrl != null ? failedUrl : initialUrl);
+    }
 
     private void setupReceiver() {
         broadcastReceiver = new MediaCommandReceiver(web);
@@ -187,13 +286,31 @@ public class MainActivity extends Activity {
 
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
-        web.evaluateJavascript(isInPictureInPictureMode ?
-                "PIPlayer();" :
-                "removePIP();", null);
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+
+        if (isInPictureInPictureMode) {
+            web.evaluateJavascript("PIPlayer();", null);
+        } else if (!started) {
+            // The activity is already stopped, so the user closed the PiP window (X) rather than
+            // expanding it. Don't restart playback or touch the layout of a hidden page.
+            web.evaluateJavascript("dismissPIP();", null);
+        } else {
+            web.evaluateJavascript("removePIP();", null);
+        }
 
         isPip = isInPictureInPictureMode;
+    }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+    }
 
+    @Override
+    protected void onStop() {
+        super.onStop();
+        started = false;
     }
 
     @Override
@@ -230,6 +347,10 @@ public class MainActivity extends Activity {
 
         stopService(new Intent(getApplicationContext(), ForegroundService.class));
 
+
+        isRunning = false;
+        uiHandler.removeCallbacks(slowLoadRunnable);
+        if (btMonitor != null) btMonitor.stop();
 
         if (broadcastReceiver != null) unregisterReceiver(broadcastReceiver);
 
