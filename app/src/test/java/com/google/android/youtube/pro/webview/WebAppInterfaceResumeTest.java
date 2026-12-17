@@ -56,6 +56,14 @@ public class WebAppInterfaceResumeTest {
     }
 
     @Test
+    public void getIdleMillis_exposesTheActivitysIdleTime() {
+        assertEquals(0L, bridge.getIdleMillis());
+        controller.pause();
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(90));
+        assertTrue(bridge.getIdleMillis() >= 60L * 60 * 1000);
+    }
+
+    @Test
     public void activityLifecycle_togglesIsRunning() {
         assertTrue(MainActivity.isRunning);
         controller.pause().stop().destroy();

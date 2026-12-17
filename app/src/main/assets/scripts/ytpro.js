@@ -2412,6 +2412,94 @@ if(!window.ytproResumeTimer){ window.ytproResumeTimer = setInterval(ytproResumeT
 
 
 
+/* "Video paused. Continue watching?" / "Are you still watching?"
+   Keeps YouTube from thinking nobody is there, and clicks "Yes" if the prompt still shows up.
+   Skipped once the app has been unused for an hour, so a forgotten phone still stops playing. */
+var YTPRO_IDLE_LIMIT_MS = 60 * 60 * 1000;
+
+function ytproNonStopAllowed(){
+if(typeof Android === 'undefined' || typeof Android.getIdleMillis !== 'function') return true;
+return Android.getIdleMillis() < YTPRO_IDLE_LIMIT_MS;
+}
+
+function ytproDismissStillWatching(){
+var boxes=document.querySelectorAll('yt-confirm-dialog-renderer, ytm-confirm-dialog-renderer, tp-yt-paper-dialog, dialog, [role="dialog"]');
+for(var i=0;i<boxes.length;i++){
+var box=boxes[i];
+if(!/(still|continue) watching/i.test(box.textContent || '')) continue;
+var btn=box.querySelector('#confirm-button button, #confirm-button');
+if(!btn){
+var cands=box.querySelectorAll('button, [role="button"]');
+for(var j=0;j<cands.length;j++){
+if(/^\s*(yes|continue|continue watching|resume)\s*$/i.test(cands[j].textContent || '')){ btn=cands[j]; break; }
+}
+}
+if(btn){ btn.click(); return true; }
+}
+return false;
+}
+
+function ytproNonStopTick(){
+if(!ytproNonStopAllowed()) return;
+window._lact = Date.now(); // YouTube's own "last activity" clock
+if(ytproDismissStillWatching()){
+var v=document.getElementsByClassName('video-stream')[0];
+// the prompt paused the video; "Yes" normally resumes it, this is a backstop
+setTimeout(function(){ if(v && v.paused && !v.ended){ v.play().catch(function(){}); } },400);
+}
+}
+if(!window.ytproNonStopTimer){ window.ytproNonStopTimer = setInterval(ytproNonStopTick, 3000); }
+
+
+
+
+/* Notification / lock-screen / headset "Next" and "Previous".
+   bgplay.js only calls YouTube's media-session handler, which YouTube registers just for playlists and
+   queues, so on a normal video it throws silently. These try the handler first, then fall back to the
+   page itself. They return which path was used (handy for tests and logcat). */
+function ytproVisible(el){
+return !!el && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+}
+
+function ytproNext(){
+try{
+if(window.handlers && typeof window.handlers.nexttrack === 'function'){ window.handlers.nexttrack(); return 'handler'; }
+}catch(e){}
+
+// the player's own next button (playlists / queue)
+var btn=document.querySelector('.ytp-next-button, button[aria-label="Next video"], button[aria-label="Next"]');
+if(ytproVisible(btn)){ btn.click(); return 'button'; }
+
+// otherwise the first suggested video that isn't the current one
+var cur=(new URLSearchParams(window.location.search)).get('v');
+var links=document.querySelectorAll('ytm-watch-next-secondary-results-renderer a[href*="/watch?v="], ytm-compact-video-renderer a[href*="/watch?v="], ytm-video-with-context-renderer a[href*="/watch?v="]');
+for(var i=0;i<links.length;i++){
+var h=links[i].getAttribute('href') || '';
+if(cur && h.indexOf('v='+cur) > -1) continue;
+links[i].click();
+return 'related';
+}
+return 'none';
+}
+
+function ytproPrev(){
+try{
+if(window.handlers && typeof window.handlers.previoustrack === 'function'){ window.handlers.previoustrack(); return 'handler'; }
+}catch(e){}
+
+var btn=document.querySelector('.ytp-prev-button, button[aria-label="Previous video"], button[aria-label="Previous"]');
+if(ytproVisible(btn)){ btn.click(); return 'button'; }
+
+// same as most players: restart the video if it is already underway, else go back a page
+var v=document.getElementsByClassName('video-stream')[0];
+if(v && v.currentTime > 3){ v.currentTime = 0; return 'restart'; }
+if(window.history.length > 1){ window.history.back(); return 'back'; }
+return 'none';
+}
+
+
+
+
 function PIPlayer(pip = false){
   
 var v=document.getElementsByClassName('video-stream')[0];

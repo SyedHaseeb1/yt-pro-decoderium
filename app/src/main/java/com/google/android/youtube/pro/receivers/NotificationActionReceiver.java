@@ -9,7 +9,9 @@ import android.util.Log;
 public class NotificationActionReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        // Scoped to this app so only MainActivity's MediaCommandReceiver gets it.
         context.sendBroadcast(new Intent("TRACKS_TRACKS")
+                .setPackage(context.getPackageName())
                 .putExtra("actionname", intent.getAction()));
     }
 }

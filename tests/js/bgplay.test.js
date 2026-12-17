@@ -96,3 +96,48 @@ test('leaving the video page stops the notification', async () => {
   p.navigator.mediaSession.playbackState = 'none';
   assert.deepEqual(p.calls.map((c) => c[0]), ['bgStop']);
 });
+
+// ---- document-start installation (why the notification was missing on a fresh start) ----
+
+const EARLY = fs.readFileSync(
+  path.join(__dirname, '../../app/src/main/assets/scripts/early.js'), 'utf8');
+
+/** Like makePage, but runs early.js + bgplay.js first, as the app now does at document start. */
+function makeEarlyPage() {
+  const calls = [];
+  const video = { currentTime: 3, duration: 100 };
+  const ctx = {
+    calls, video,
+    Android: { bgStart: (...a) => calls.push(['bgStart', ...a]), bgUpdate() {}, bgPlay: (...a) => calls.push(['bgPlay', ...a]),
+               bgPause: (...a) => calls.push(['bgPause', ...a]), bgStop() {} },
+    navigator: {}, location: { href: 'https://m.youtube.com/watch?v=abc' },
+    document: { getElementsByClassName: () => [video],
+      createElement: () => ({ style: {}, getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/png;base64,AAAA' }) },
+    Image: class { set src(_) { setTimeout(() => this.onload && this.onload(), 0); } },
+    setTimeout, console,
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(EARLY + '\n' + SRC, ctx);
+  return ctx;
+}
+
+test('shim is in place before the page runs: YouTube finds a media session and metadata starts the service', async () => {
+  const p = makeEarlyPage();
+  assert.equal(typeof p.navigator.mediaSession, 'object');
+  p.navigator.mediaSession.metadata = meta(p);
+  await wait(250);
+  assert.equal(p.calls[0][0], 'bgStart');
+});
+
+test('early flags make an early "paused" state safe (ytpro.js has not run yet)', () => {
+  const p = makeEarlyPage();
+  assert.doesNotThrow(() => { p.navigator.mediaSession.playbackState = 'paused'; });
+});
+
+test('without early.js an early "paused" state would throw (why early.js exists)', () => {
+  const p = makePage(); // bgplay.js only, no pauseAllowed defined
+  delete p.pauseAllowed;
+  // the error comes from the vm realm, so compare by name rather than class
+  assert.throws(() => { p.navigator.mediaSession.playbackState = 'paused'; }, (e) => e.name === 'ReferenceError');
+});

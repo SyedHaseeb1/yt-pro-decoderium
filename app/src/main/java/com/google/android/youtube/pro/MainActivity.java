@@ -51,6 +51,11 @@ public class MainActivity extends Activity {
     public static volatile boolean isRunning = false;
     private static final int REQ_RESUME_PERMISSIONS = 102;
 
+    // "Last used" tracking, so the page can stop YouTube's "Continue watching?" prompt while the
+    // app is in use, but let it through once the app has been left alone for an hour.
+    private volatile boolean foreground = false;
+    private volatile long lastUsedMs = android.os.SystemClock.elapsedRealtime();
+
     private YTProWebView web;
     private MediaCommandReceiver broadcastReceiver;
     private OnBackInvokedCallback backCallback;
@@ -124,6 +129,11 @@ public class MainActivity extends Activity {
         this.dL = dl;
         web = findViewById(R.id.web);
 
+        // Lets chrome://inspect attach to the page. Only for debuggable (Android Studio) builds.
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+        }
+
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setSupportZoom(true);
         web.getSettings().setBuiltInZoomControls(true);
@@ -161,6 +171,8 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new YTProWebViewClient(this, web));
         streamManager = new BinaryStreamManager(web, this);
 
+        installEarlyMediaSessionShim();
+
         initialUrl = url;
         failedUrl = null;
         showLoading();
@@ -176,6 +188,33 @@ public class MainActivity extends Activity {
 
     }
 
+
+    /**
+     * The media-session shim (bgplay.js) must exist before YouTube's player starts, otherwise YouTube
+     * never reports metadata to it and the playback notification doesn't appear for that video.
+     * onPageFinished is too late, so also register it to run at document start. The copy injected
+     * in onPageFinished stays as a fallback for WebViews without this feature.
+     */
+    private void installEarlyMediaSessionShim() {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            return;
+        }
+        try {
+            String script = "try {" + readAsset("scripts/early.js") + "\n" + readAsset("scripts/bgplay.js")
+                    + "\n} catch (e) { console.error('YTPro early shim error:', e); }";
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web, script,
+                    java.util.Collections.singleton("https://*.youtube.com"));
+        } catch (Exception e) {
+            Log.e("YTPRO_MAIN", "Could not install early media session shim", e);
+        }
+    }
+
+    private String readAsset(String name) throws java.io.IOException {
+        try (java.io.InputStream is = getAssets().open(name);
+             java.util.Scanner sc = new java.util.Scanner(is, "UTF-8").useDelimiter("\\A")) {
+            return sc.hasNext() ? sc.next() : "";
+        }
+    }
 
     // ---- Loading / error overlay (replaces the blank white screen) ----
 
@@ -336,9 +375,33 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        lastUsedMs = android.os.SystemClock.elapsedRealtime();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        foreground = false;
+        lastUsedMs = android.os.SystemClock.elapsedRealtime(); // the moment it left the screen
         CookieManager.getInstance().flush();
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        lastUsedMs = android.os.SystemClock.elapsedRealtime();
+    }
+
+    /**
+     * How long the app has been unused: 0 while it is on screen (including picture-in-picture),
+     * otherwise the time since it was last on screen or touched. Safe to call from any thread.
+     */
+    public long getIdleMillis() {
+        if (foreground || isPip) return 0;
+        return Math.max(0, android.os.SystemClock.elapsedRealtime() - lastUsedMs);
     }
 
     @Override

@@ -84,7 +84,7 @@
 			android:foregroundServiceType="mediaPlayback"
 			/>
 
-		<receiver android:name=".utils.NotificationActionReceiver"/>
+		<receiver android:name=".receivers.NotificationActionReceiver" android:exported="false"/>
 
 		<!-- Offers "Resume" when a Bluetooth device connects after the app was closed mid-video -->
 		<receiver

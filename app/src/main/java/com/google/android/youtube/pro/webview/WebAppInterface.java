@@ -247,6 +247,12 @@ public class WebAppInterface {
 		ResumeStore.save(activity, url, seconds, title, playing);
 	}
 	
+	/** Milliseconds the app has been unused (0 while on screen). Used to decide whether to stop the "Continue watching?" prompt. */
+	@JavascriptInterface
+	public long getIdleMillis() {
+		return activity.getIdleMillis();
+	}
+	
 	@JavascriptInterface
 	public void pipvid(String mode) {
 		if (android.os.Build.VERSION.SDK_INT >= 26) {

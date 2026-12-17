@@ -29,10 +29,10 @@ public class MediaCommandReceiver extends BroadcastReceiver {
                 web.evaluateJavascript("pauseVideo();", null);
                 break;
             case "NEXT_ACTION":
-                web.evaluateJavascript("playNext();", null);
+                web.evaluateJavascript("ytproNext();", null);
                 break;
             case "PREV_ACTION":
-                web.evaluateJavascript("playPrev();", null);
+                web.evaluateJavascript("ytproPrev();", null);
                 break;
             case "SEEKTO":
                 web.evaluateJavascript("seekTo('" + intent.getExtras().getString("pos") + "');", null);

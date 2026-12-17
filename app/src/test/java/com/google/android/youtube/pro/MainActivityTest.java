@@ -160,6 +160,47 @@ public class MainActivityTest {
         assertTrue("bgplay.js not injected", last.contains("serviceRunning") && last.contains("Android.bgStart"));
     }
 
+    // ---- idle tracking (for the "Continue watching?" prompt) ----
+
+    private static final long HOUR_MS = 60L * 60 * 1000;
+
+    @Test
+    public void idle_isZeroWhileAppIsOnScreen() {
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(3));
+        assertEquals(0L, activity.getIdleMillis());
+    }
+
+    @Test
+    public void idle_countsFromTheMomentTheAppLeftTheScreen() {
+        controller.pause();
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(59));
+        assertTrue(activity.getIdleMillis() < HOUR_MS);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(2));
+        assertTrue(activity.getIdleMillis() >= HOUR_MS);
+    }
+
+    @Test
+    public void idle_resetsWhenTheUserOpensOrTouchesTheApp() {
+        controller.pause();
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(2));
+        assertTrue(activity.getIdleMillis() >= HOUR_MS);
+
+        activity.onUserInteraction();
+        assertTrue(activity.getIdleMillis() < 1000);
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(2));
+        controller.resume();
+        assertEquals(0L, activity.getIdleMillis());
+    }
+
+    @Test
+    public void idle_isZeroInPictureInPicture() {
+        controller.pause();
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(2));
+        pipChanged(true);
+        assertEquals(0L, activity.getIdleMillis());
+    }
+
     // ---- PiP ----
 
     private void pipChanged(boolean inPip) {
